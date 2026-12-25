@@ -1,0 +1,43 @@
+# Builds the Rattle compiler from the official source, on GitHub's free runners. Run by hand, once per Rattle commit.
+name: compiler
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  RATTLE_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+jobs:
+  first:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/runner.sh 16
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools zstd
+      - run: bash scripts/fetch-rattle.sh "$HOME/rattle-src"
+      - run: cd "$HOME/rattle-src/antt" && rustup target add x86_64-unknown-linux-musl
+      - run: bash scripts/half.sh first "$HOME/rattle-src/rattle"
+      - run: |
+          cd "$HOME"
+          du -sh rattle-src
+          tar -I 'zstd -T0 -3' -cpf half.tar.zst rattle-src $(ls -d .cargo/registry .cargo/git 2>/dev/null || true)
+          ls -l half.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: half, path: ~/half.tar.zst, compression-level: 0, retention-days: 2 }
+  second:
+    needs: first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/runner.sh 16
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools zstd
+      - uses: actions/download-artifact@v8
+        with: { name: half, path: ~/half }
+      - run: cd "$HOME" && tar -I unzstd -xpf half/half.tar.zst && rm -r half
+      - run: cd "$HOME/rattle-src/antt" && rustup target add x86_64-unknown-linux-musl
+      - run: bash scripts/half.sh second "$HOME/rattle-src/rattle"
+      - run: |
+          mkdir out && cp "$HOME/rattle-src/rattle/build/rattle" out/
+          cd out && sha256sum rattle | tee rattle.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: rattle-compiler, path: out, retention-days: 90 }

@@ -1,0 +1,9 @@
+"""A traffic signal controller, proved in Rattle. Expects a checkout of anthropics/rattle next to this folder."""
+
+module(name = "never_both_green")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle-src/rattle",
+)

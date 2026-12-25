@@ -1,0 +1,100 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The signal of one crossroads. Five groups share it, and one group holds the crossing at a time:
+//!
+//!   0  north and south, straight and left       2  east and west, straight and left
+//!   1  north and south, right                   3  east and west, right
+//!   4  people on foot
+//!
+//! `step` runs thirty times a second. The rest of the program may ask for anything it likes: which group
+//! should go next, and when. These contracts say what it can never get.
+
+pub const GREEN: u8 = 0;
+pub const YELLOW: u8 = 1;
+pub const RED: u8 = 2;
+
+/// The shortest green, yellow and all-red, in steps: 5, 3 and 2 seconds.
+pub const LEAST_GREEN: u32 = 150;
+pub const LEAST_YELLOW: u32 = 90;
+pub const LEAST_RED: u32 = 60;
+
+#[derive(Drop)]
+pub struct Signal {
+    /// The group that holds the crossing.
+    group: u8,
+    /// What that group sees. Every other group sees red.
+    stage: u8,
+    /// How many steps this stage has lasted. It stops counting at 1000.
+    age: u32,
+    ghost within: { (group < 5) × (stage < 3) × (age ≤ 1000) },
+}
+
+impl Signal {
+    /// It starts with every group on red.
+    pub fn new() -> Signal
+        ensures { result.stage ≡ 2 }
+    {
+        Signal { group: 0, stage: RED, age: 0 }
+    }
+
+    /// The colour that a group sees.
+    pub fn lamp(&self, group: u8) -> u8
+        ensures holder { group ≡ self.now.group → result ≡ self.now.stage }
+        ensures others { group ≢ self.now.group → result ≡ 2 }
+    {
+        if group == self.group { self.stage } else { RED }
+    }
+
+    /// One step. `next` is the group that should follow, `change` asks for the change, and `empty` is what
+    /// the sensor says: nobody is inside the crossing.
+    pub fn step(&mut self, next: u8, change: bool, empty: bool)
+        requires { next < 5 }
+        // The crossing changes hands only after two seconds of red for everybody, and only once it is empty.
+        ensures handover {
+            self.new.group ≢ self.old.group →
+                (self.old.stage ≡ 2) × (60 ≤ self.old.age) × (empty ≡ true)
+        }
+        // The same holds for every new green, also when the same group goes again.
+        ensures new_green {
+            self.new.stage ≡ 0 → self.old.stage ≢ 0 →
+                (self.old.stage ≡ 2) × (60 ≤ self.old.age) × (empty ≡ true)
+        }
+        // Nobody's green turns straight to red: there are three seconds of yellow first.
+        ensures warned { self.old.stage ≡ 0 → self.new.stage ≢ 2 }
+        ensures yellow { self.old.stage ≡ 1 → self.new.stage ≡ 2 → 90 ≤ self.old.age }
+    {
+        if self.stage == GREEN {
+            if change && self.age >= LEAST_GREEN {
+                self.stage = YELLOW;
+                self.age = 0;
+                return;
+            }
+        } else if self.stage == YELLOW {
+            if self.age >= LEAST_YELLOW {
+                self.stage = RED;
+                self.age = 0;
+                return;
+            }
+        } else if empty && self.age >= LEAST_RED {
+            self.group = next;
+            self.stage = GREEN;
+            self.age = 0;
+            return;
+        }
+        if self.age < 1000 {
+            self.age += 1;
+        }
+    }
+}
+
+/// Are two different groups allowed in at once? The answer is proved to be no, for every state that a
+/// `Signal` can be in and every two groups.
+pub fn both_may_go(signal: &Signal, one: u8, other: u8) -> bool
+    requires { one ≢ other }
+    ensures { result ≡ false }
+{
+    let first = signal.lamp(one);
+    let second = signal.lamp(other);
+    first != RED && second != RED
+}
