@@ -33,7 +33,7 @@ pub struct Signal {
 impl Signal {
     /// It starts with every group on red.
     pub fn new() -> Signal
-        ensures { result.stage ≡ 2 }
+        ensures { (result.stage ≡ 2) × (result.age ≡ 0) }
     {
         Signal { group: 0, stage: RED, age: 0 }
     }
@@ -63,6 +63,10 @@ impl Signal {
         // Nobody's green turns straight to red: there are three seconds of yellow first.
         ensures warned { self.old.stage ≡ 0 → self.new.stage ≢ 2 }
         ensures yellow { self.old.stage ≡ 1 → self.new.stage ≡ 2 → 90 ≤ self.old.age }
+        // The two clauses above count on `age`, so it has to be an honest clock: every stage starts it from
+        // zero, and one step adds at most one.
+        ensures restart { self.new.stage ≢ self.old.stage → self.new.age ≡ 0 }
+        ensures clock { self.new.stage ≡ self.old.stage → self.new.age ≤ self.old.age + 1 }
     {
         if self.stage == GREEN {
             if change && self.age >= LEAST_GREEN {
